@@ -297,7 +297,7 @@ model PackageOrder {
   userId                String
   user                  User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
   houseId               String
-  userHouse             UserHouse                  @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  userHouse             UserHouse                  @relation(fields: [houseId], references: [id], onDelete: Restrict)
   purchaseStatus        PackageOrderPurchaseStatus  @default(PENDING_REVIEW)
   services              Json
 

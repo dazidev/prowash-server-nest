@@ -188,6 +188,16 @@ export class UserService {
       }
       return;
     } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2003') {
+          throw new ConflictException(
+            'This house has quotes and cannot be deleted.',
+          );
+        }
+        if (error.code === 'P2025') {
+          throw new NotFoundException('House not found');
+        }
+      }
       this.handleDBErrors(error);
     }
   }
