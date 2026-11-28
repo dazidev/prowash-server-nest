@@ -9,10 +9,16 @@ import { PrismaModule } from 'src/prisma/prisma.module';
 import { JwtAccessStrategy } from './strategies/jwt-access.strategy';
 import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
 import { InfrastructureModule } from 'src/infrastructure/infrastructure.module';
+import { EmailVerificationService } from './email-verification.service';
 
 @Module({
   controllers: [AuthController],
-  providers: [AuthService, JwtAccessStrategy, JwtRefreshStrategy],
+  providers: [
+    AuthService,
+    EmailVerificationService,
+    JwtAccessStrategy,
+    JwtRefreshStrategy,
+  ],
   imports: [
     PrismaModule,
     ConfigModule,

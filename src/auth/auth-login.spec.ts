@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import type { Prisma } from '../generated/prisma/client/client';
-import type { BrevoService } from '../infrastructure/services/brevo.service';
+import type { EmailVerificationService } from './email-verification.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { hashRefreshToken } from './helpers/refresh-token.helper';
@@ -96,7 +96,7 @@ describe('Login during password changes', () => {
       prisma as unknown as PrismaService,
       jwt,
       config as ConfigService,
-      {} as BrevoService,
+      {} as EmailVerificationService,
     );
   });
 

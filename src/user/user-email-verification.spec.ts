@@ -451,7 +451,7 @@ describe('Mobile user email verification', () => {
     await request(app.getHttpServer())
       .post('/api/auth/verify-email-code')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({ code: '1234' })
+      .send({ code: '123456' })
       .expect(201);
     await request(app.getHttpServer())
       .get('/api/user/houses')
@@ -460,6 +460,18 @@ describe('Mobile user email verification', () => {
     expect(authService.verifyEmailCode).toHaveBeenCalledTimes(1);
     expect(userService.getUserHouses).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['1234', '12345', '1234567', '12x456', ' 123456', '123456 '])(
+    'rejects verification codes that are not six digits: %j',
+    async (code) => {
+      await request(app.getHttpServer())
+        .post('/api/auth/verify-email-code')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ code })
+        .expect(400);
+      expect(authService.verifyEmailCode).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps refresh and logout available before verification', async () => {
     await request(app.getHttpServer())

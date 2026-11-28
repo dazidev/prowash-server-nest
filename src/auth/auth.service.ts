@@ -9,15 +9,12 @@ import { ConfigService } from '@nestjs/config';
 import { CreateUserDto, LoginUserDto } from './dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 
-import fs from 'fs';
 import * as bcrypt from 'bcrypt';
 import { JwtAccessPayload, JwtRefreshPayload, User } from './interfaces';
 import { RefreshWebDto } from './dto/refresh-web.dto';
 import { Prisma } from '../generated/prisma/client/client';
-import { encryptToString } from 'src/common';
-import { BrevoService } from 'src/infrastructure/services/brevo.service';
+import { EmailVerificationService } from './email-verification.service';
 import { VerifyEmailCodeDto } from './dto/verify-email-code.dto';
-import { getTemplatePath } from 'src/common/helpers/get-template-path.helper';
 import { hashRefreshToken } from './helpers/refresh-token.helper';
 import { randomUUID } from 'node:crypto';
 
@@ -27,7 +24,7 @@ export class AuthService {
     private prisma: PrismaService,
     private readonly jwtService: JwtService,
     private configService: ConfigService,
-    private readonly brevoService: BrevoService,
+    private readonly emailVerificationService: EmailVerificationService,
   ) {}
 
   async create(createUserDto: CreateUserDto) {
@@ -154,85 +151,14 @@ export class AuthService {
   }
 
   async sendEmailCode(user: User) {
-    const { email, name, lastname, id } = user;
-
-    const templatePath = getTemplatePath('auth-email.template.html');
-
-    let html = fs.readFileSync(templatePath, 'utf8');
-    const code = Math.floor(1000 + Math.random() * 9000)
-      .toString()
-      .slice(0, 4);
-    html = html
-      .replace('{{name}}', `${name} ${lastname}`)
-      .replace('{{code}}', code);
-
-    const hashedCode = encryptToString(code);
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-
-    try {
-      const code = await this.prisma.emailVerificationCodes.create({
-        data: {
-          userId: id,
-          hashedCode,
-          expiresAt,
-          purpose: 'EMAIL_VERIFY',
-          status: 'PENDING',
-        },
-      });
-
-      if (!code) throw new Error('Code not sent');
-
-      await this.brevoService.sendEmail(email, 'Verification code', html);
-
-      return;
-    } catch (error) {
-      this.handleDBErrors(error);
-    }
+    return this.emailVerificationService.sendCode(user);
   }
 
   async verifyEmailCode(user: User, verifyEmailCodeDto: VerifyEmailCodeDto) {
-    const { id } = user;
-    const { code } = verifyEmailCodeDto;
-
-    const hashedCode = encryptToString(code);
-    try {
-      const storeCode = await this.prisma.emailVerificationCodes.findUnique({
-        where: {
-          userId_hashedCode_purpose: {
-            userId: id,
-            hashedCode,
-            purpose: 'EMAIL_VERIFY',
-          },
-        },
-      });
-
-      if (!storeCode) throw new Error('Code not found');
-
-      const nowDate = Date.now();
-
-      const diffInMinutes =
-        (nowDate - new Date(storeCode.expiresAt).getTime()) / 1000 / 60;
-      if (diffInMinutes >= 0) throw new Error('Code expired');
-
-      await this.prisma.emailVerificationCodes.update({
-        data: {
-          consumedAt: new Date(nowDate),
-          status: 'USED',
-        },
-        where: { id: storeCode.id },
-      });
-
-      await this.prisma.user.update({
-        where: { id },
-        data: {
-          isEmailVerified: true,
-        },
-      });
-
-      return;
-    } catch (error) {
-      this.handleDBErrors(error);
-    }
+    return this.emailVerificationService.verifyCode(
+      user,
+      verifyEmailCodeDto.code,
+    );
   }
 
   private async login(loginUserDto: LoginUserDto, ip: string) {

@@ -36,6 +36,7 @@ model User {
   updatedAt              DateTime                   @updatedAt @db.Timestamptz()
 
   EmailVerificationCodes EmailVerificationCodes[]
+  emailVerificationLimit EmailVerificationLimit?
   UserHouse              UserHouse[]
   userSessions           UserSession[]
   packageOrders          PackageOrder[]
@@ -133,6 +134,17 @@ model EmailVerificationCodes {
   @@index([userId, createdAt])
   @@index([userId, status, purpose, hashedCode])
   @@map("email_verification_codes") // nombre de la tabla
+}
+
+model EmailVerificationLimit {
+  userId         String    @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime? @db.Timestamptz()
+  createdAt      DateTime  @default(now()) @db.Timestamptz()
+  updatedAt      DateTime  @updatedAt @db.Timestamptz()
+
+  @@map("email_verification_limits")
 }
 
 //* MODELOS PARA EL SISTEMA DE CASAS
