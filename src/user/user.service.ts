@@ -197,54 +197,78 @@ export class UserService {
     houseId: string,
     createPackageOrderDto: CreatePackageOrderDto,
   ) {
-    try {
-      const { packageId, initialPrice, range } = createPackageOrderDto;
+    const { packageId, packagePriceId } = createPackageOrderDto;
 
-      const house = await this.prisma.userHouse.findUnique({
-        where: { id: houseId, userId },
-      });
+    const house = await this.prisma.userHouse.findUnique({
+      where: { id: houseId, userId },
+      select: { id: true },
+    });
 
-      if (!house) throw new NotFoundException('House not found');
+    if (!house) throw new NotFoundException('House not found');
 
-      const packageInfo = await this.prisma.package.findUnique({
-        where: { id: packageId },
-        select: {
-          name: true,
-          ServiceOnPackage: {
-            select: {
-              amount: true,
-              service: {
-                select: {
-                  name: true,
+    const selectedPrice = await this.prisma.packagePrice.findFirst({
+      where: { id: packagePriceId, packageId },
+      select: {
+        price: true,
+        range: { select: { description: true } },
+        package: {
+          select: {
+            name: true,
+            ServiceOnPackage: {
+              select: {
+                amount: true,
+                service: {
+                  select: { name: true },
                 },
               },
             },
           },
         },
-      });
+      },
+    });
 
-      if (!packageInfo) throw new NotFoundException('Package not found');
+    if (!selectedPrice) {
+      throw new NotFoundException(
+        'The selected package or price is no longer available. Please choose a package again.',
+      );
+    }
 
-      const servicesSnapshot = packageInfo.ServiceOnPackage.map((item) => ({
+    const rangeDescription = selectedPrice.range.description.trim();
+    const range = Number(rangeDescription);
+    if (
+      !/^\d+$/.test(rangeDescription) ||
+      !Number.isInteger(range) ||
+      range <= 0 ||
+      range > 2147483647
+    ) {
+      throw new BadRequestException(
+        'The selected package range is not available for mobile quotes.',
+      );
+    }
+
+    if (!Number.isInteger(selectedPrice.price) || selectedPrice.price < 0) {
+      throw new BadRequestException(
+        'The selected package price is not available for mobile quotes.',
+      );
+    }
+
+    const servicesSnapshot = selectedPrice.package.ServiceOnPackage.map(
+      (item) => ({
         name: item.service.name,
         quantity: item.amount,
-      }));
+      }),
+    );
 
-      const order = await this.prisma.packageOrder.create({
-        data: {
-          name: packageInfo.name,
-          initialPrice,
-          range,
-          userId,
-          houseId,
-          services: servicesSnapshot,
-        },
-      });
-
-      return order;
-    } catch (error: unknown) {
-      this.handleDBErrors(error);
-    }
+    return this.prisma.packageOrder.create({
+      data: {
+        name: selectedPrice.package.name,
+        initialPrice: selectedPrice.price,
+        range,
+        userId,
+        houseId,
+        services: servicesSnapshot,
+      },
+    });
   }
 
   async getUserQuotes(userId: string) {

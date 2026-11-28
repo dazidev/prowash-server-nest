@@ -96,7 +96,7 @@ const privateRoutes: PrivateRoute[] = [
   {
     method: 'post',
     path: `/api/user/order-package/${houseId}`,
-    body: { packageId: quoteId, initialPrice: 100, range: 2000 },
+    body: { packageId: quoteId, packagePriceId: quoteId },
     status: 201,
   },
   { method: 'get', path: '/api/user/quotes', status: 200 },
