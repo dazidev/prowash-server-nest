@@ -99,7 +99,7 @@ export class NotificationsService {
     const eligibleWhere: Prisma.PushDeviceWhereInput = {
       userId: message.userId,
       isActive: true,
-      platform: 'ANDROID',
+      platform: { in: ['ANDROID', 'IOS'] },
       id: {
         notIn: excludedDeviceIds,
       },
