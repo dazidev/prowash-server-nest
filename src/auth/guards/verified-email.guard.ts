@@ -20,6 +20,10 @@ export class VerifiedEmailGuard implements CanActivate {
       throw new ForbiddenException('Verify your email to continue');
     }
 
+    if (!user.sessionId) {
+      throw new UnauthorizedException('Sign in again to continue');
+    }
+
     return true;
   }
 }

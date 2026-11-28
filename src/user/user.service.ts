@@ -17,6 +17,9 @@ import {
   UserQuoteResponseAction,
 } from './dto/respond-user-quote.dto';
 import { RegisterPushDeviceDto } from './dto/register-push-device.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class UserService {
@@ -24,6 +27,72 @@ export class UserService {
     private prisma: PrismaService,
     private readonly r2Service: R2Service,
   ) {}
+
+  async updateProfile(userId: string, dto: UpdateProfileDto) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { name: dto.name, lastname: dto.lastname },
+      select: { id: true, name: true, lastname: true },
+    });
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    if (dto.newPassword !== dto.repeatNewPassword) {
+      throw new BadRequestException('The new passwords do not match');
+    }
+
+    if (Buffer.byteLength(dto.newPassword, 'utf8') > 72) {
+      throw new BadRequestException(
+        'The new password must not exceed 72 bytes',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { password: true },
+    });
+
+    if (!user || !(await bcrypt.compare(dto.currentPassword, user.password))) {
+      throw new BadRequestException('The current password is incorrect');
+    }
+
+    if (await bcrypt.compare(dto.newPassword, user.password)) {
+      throw new BadRequestException(
+        'The new password must differ from the current password',
+      );
+    }
+
+    const password = await bcrypt.hash(dto.newPassword, 10);
+
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.user.updateMany({
+        where: { id: userId, password: user.password },
+        data: { password },
+      });
+
+      if (changed.count !== 1) {
+        throw new ConflictException(
+          'Your password has changed. Sign in again and retry.',
+        );
+      }
+
+      await tx.userSession.updateMany({
+        where: { userId, isRevoked: false },
+        data: {
+          isRevoked: true,
+          revokedAt: new Date(),
+          revokedReason: 'password_changed',
+        },
+      });
+
+      await tx.pushDevice.updateMany({
+        where: { userId, isActive: true },
+        data: { isActive: false },
+      });
+    });
+
+    return { passwordChanged: true };
+  }
 
   async createUserHouse(
     userId: string,

@@ -7,10 +7,8 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { CreateUserDto, LoginUserDto } from './dto';
-import { UpdateAuthDto } from './dto/update-auth.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 
-import path from 'path';
 import fs from 'fs';
 import * as bcrypt from 'bcrypt';
 import { JwtAccessPayload, JwtRefreshPayload, User } from './interfaces';
@@ -261,33 +259,51 @@ export class AuthService {
 
       const expiresAt = new Date(Date.now() + 1000 * refreshTokenExpiresIn);
 
-      const initialSession = await this.prisma.userSession.create({
-        data: {
-          deviceId,
-          deviceInfo,
-          ipAddress: ip,
+      const session = await this.prisma.$transaction(async (tx) => {
+        const current = await tx.user.updateMany({
+          where: { id: user.id, password: user.password, status: 'ACTIVE' },
+          data: { lastLogin: new Date() },
+        });
+
+        if (current.count !== 1) {
+          throw new Error('Credentials are not valid');
+        }
+
+        const initialSession = await tx.userSession.create({
+          data: {
+            deviceId,
+            deviceInfo,
+            ipAddress: ip,
+            userId: user.id,
+            refreshToken: '',
+            expiresAt,
+          },
+        });
+
+        const refreshToken = this.generateJwtRefreshToken({
           userId: user.id,
-          refreshToken: '',
-          expiresAt,
-        },
-      });
-      if (!initialSession) throw new Error('session not created');
+          sessionId: initialSession.id,
+        });
 
-      const payload: JwtRefreshPayload = {
-        userId: user.id,
-        sessionId: initialSession.id,
+        await tx.userSession.update({
+          data: { refreshToken: hashRefreshToken(refreshToken) },
+          where: { id: initialSession.id },
+        });
+
+        return { id: initialSession.id, refreshToken };
+      });
+
+      const result = {
+        id: user.id,
+        name: user.name,
+        lastname: user.lastname,
+        email: user.email,
+        phoneNumber: user.phoneNumber,
+        isEmailVerified: user.isEmailVerified,
+        isPhoneNumberVerified: user.isPhoneNumberVerified,
+        roles: user.roles,
+        status: user.status,
       };
-
-      const refreshToken = this.generateJwtRefreshToken(payload);
-
-      const session = await this.prisma.userSession.update({
-        data: { refreshToken: hashRefreshToken(refreshToken) },
-        where: { id: initialSession.id },
-      });
-
-      if (!session) throw new Error('session not updated');
-
-      const { password, lastLogin, createdAt, updatedAt, ...result } = user;
 
       return {
         user: { ...result },
@@ -295,7 +311,7 @@ export class AuthService {
           id: user.id,
           sessionId: session.id,
         }),
-        refreshToken,
+        refreshToken: session.refreshToken,
         accessTokenExpiresIn,
         refreshTokenExpiresIn,
         sessionId: session.id,

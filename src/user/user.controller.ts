@@ -19,6 +19,8 @@ import { GetUser } from 'src/auth/decorators';
 import { CreatePackageOrderDto } from './dto/create-package-order.dto';
 import { RespondUserQuoteDto } from './dto/respond-user-quote.dto';
 import { RegisterPushDeviceDto } from './dto/register-push-device.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 
 @VerifiedAuth()
 @Controller('user')
@@ -27,6 +29,19 @@ export class UserController {
     private readonly userService: UserService,
     private readonly r2Service: R2Service,
   ) {}
+
+  @Patch('profile')
+  updateProfile(@GetUser('id') userId: string, @Body() dto: UpdateProfileDto) {
+    return this.userService.updateProfile(userId, dto);
+  }
+
+  @Patch('password')
+  changePassword(
+    @GetUser('id') userId: string,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.userService.changePassword(userId, dto);
+  }
 
   @Post('push-device')
   @HttpCode(200)

@@ -45,6 +45,22 @@ type PrivateRoute = {
 
 const privateRoutes: PrivateRoute[] = [
   {
+    method: 'patch',
+    path: '/api/user/profile',
+    body: { name: 'Test', lastname: 'User' },
+    status: 200,
+  },
+  {
+    method: 'patch',
+    path: '/api/user/password',
+    body: {
+      currentPassword: 'legacy',
+      newPassword: 'NewPassword123!',
+      repeatNewPassword: 'NewPassword123!',
+    },
+    status: 200,
+  },
+  {
     method: 'post',
     path: '/api/user/push-device',
     body: { fcmToken: 'test-fcm-token', platform: 'IOS' },
@@ -101,6 +117,14 @@ describe('Mobile user email verification', () => {
   const jwt = new JwtService();
 
   const userService = {
+    updateProfile:
+      jest.fn<
+        (
+          userId: string,
+          dto: { name: string; lastname: string },
+        ) => Promise<object>
+      >(),
+    changePassword: jest.fn<() => Promise<object>>(),
     registerPushDevice: jest.fn<() => Promise<object>>(),
     deactivatePushDevice: jest.fn<() => Promise<object>>(),
     getUserHouses: jest.fn<() => Promise<object>>(),
@@ -319,6 +343,88 @@ describe('Mobile user email verification', () => {
       .get('/api/user/houses')
       .set('Authorization', `Bearer ${token}`)
       .expect(403);
+  });
+
+  it('requires a registered session for private operations after verification', async () => {
+    storedUser.isEmailVerified = true;
+    const token = jwt.sign(
+      { id: userId },
+      { secret: accessSecret, expiresIn: '5m' },
+    );
+    await request(app.getHttpServer())
+      .patch('/api/user/password')
+      .set('Authorization', `Bearer ${token}`)
+      .send(privateRoutes[1].body)
+      .expect(401);
+    expect(userService.changePassword).not.toHaveBeenCalled();
+  });
+
+  it('updates only the authenticated profile and normalizes the submitted names', async () => {
+    storedUser.isEmailVerified = true;
+    await request(app.getHttpServer())
+      .patch('/api/user/profile')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ name: '  José  ', lastname: "  O'Connor  " })
+      .expect(200);
+    expect(userService.updateProfile).toHaveBeenCalledWith(userId, {
+      name: 'José',
+      lastname: "O'Connor",
+    });
+  });
+
+  it.each(['id', 'userId', 'roles', 'email', 'phoneNumber', 'password'])(
+    'rejects unexpected profile field %s',
+    async (field) => {
+      storedUser.isEmailVerified = true;
+      await request(app.getHttpServer())
+        .patch('/api/user/profile')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ name: 'Test', lastname: 'User', [field]: 'another-user' })
+        .expect(400);
+      expect(userService.updateProfile).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['', ' ', 'A', 'a'.repeat(51)])(
+    'rejects invalid profile name %j',
+    async (name) => {
+      storedUser.isEmailVerified = true;
+      await request(app.getHttpServer())
+        .patch('/api/user/profile')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ name, lastname: 'User' })
+        .expect(400);
+    },
+  );
+
+  it.each([
+    'short',
+    'nocapital123!',
+    'NONUMBERpassword!',
+    'NoSymbol1234',
+    'A'.repeat(73) + 'a1!',
+  ])('rejects invalid new password %j', async (newPassword) => {
+    storedUser.isEmailVerified = true;
+    await request(app.getHttpServer())
+      .patch('/api/user/password')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        currentPassword: 'legacy',
+        newPassword,
+        repeatNewPassword: newPassword,
+      })
+      .expect(400);
+    expect(userService.changePassword).not.toHaveBeenCalled();
+  });
+
+  it('does not accept another user ID in a password update', async () => {
+    storedUser.isEmailVerified = true;
+    await request(app.getHttpServer())
+      .patch('/api/user/password')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ ...privateRoutes[1].body, userId: 'another-user' })
+      .expect(400);
+    expect(userService.changePassword).not.toHaveBeenCalled();
   });
 
   it('keeps account status available before email verification', async () => {
